@@ -372,31 +372,7 @@ def setup_modifications():
 
         "BLANK_LINE": "",
 
-        "OPEN_BRACE": "{",
-        "CLOSE_BRACE": "}",
-
-        "AES_CONTEXT": "CryptoCore::AESContext ctx;",
-
-        "TOKEN_COMMENT": "    // Apply security token to key",
-        "TOKEN_VECTOR": "    Vector<uint8_t> token_key;",
-        "TOKEN_RESIZE": "    token_key.resize(32);",
-        "TOKEN_KEY_PTR": "    const uint8_t *key_ptr = key.ptr();",
-        "TOKEN_LOOP_START": "    for (int i = 0; i < 32; i++) {",
-        "TOKEN_LOOP_END": "    }",
-
-        "SET_AES_KEY_DECRYPT": "    ctx.set_encode_key(token_key.ptrw(), 256); // Due to the nature of CFB, same key schedule is used for both encryption and decryption!",
-        "SET_AES_KEY_ENCRYPT": "    ctx.set_encode_key(token_key.ptrw(), 256);",
-
-        "IF_USE_MAGIC": "if (use_magic) {",
-        "STORE_MAGIC": "file->store_32(ENCRYPTED_HEADER_MAGIC);",
-        "STORE_HASH": "file->store_buffer(hash, 16);",
-        "STORE_SIZE": "file->store_64(data.size());",
-        "STORE_IV": "file->store_buffer(iv.ptr(), 16);",
-
-        "DECRYPT_CALL": "ctx.decrypt_cfb(ds, iv.ptrw(), data.ptrw(), data.ptrw());",
-        "ENCRYPT_CALL": "ctx.encrypt_cfb(len, iv.ptrw(), compressed.ptrw(), compressed.ptrw());",
-
-        "KEY_DERIVATION": f"        {key_derivation_algorithm}",
+        "KEY_DERIVATION": f"\t\t{key_derivation_algorithm}",
 
         # Step 1:
 
@@ -434,18 +410,13 @@ def setup_modifications():
         "S3-1F": '#include "file_access_encrypted.h"',
         "S3-1R": '#include "core/crypto/security_token.h"',
 
-        "S3-2F4": "ctx.set_encode_key(key.ptrw(), 256); // Due to the nature of CFB, same key schedule is used for both encryption and decryption!",
-
-        # Step 7:
-
-        "S4-1F2": "ctx.set_encode_key(key.ptrw(), 256);",
+        "S3-2F": "ERR_FAIL_COND_V(p_key.size() != 32, ERR_INVALID_PARAMETER);",
+        "S3-3F": "key = p_key;",
+        "S3-3R": "\t\tkey = token_key;",
 
     }
-    
+
     # Version based modefications:
-    if godot_version_int >= 46:
-        MODIFICATION_VALUES_DB["ENCRYPT_CALL"] =  "ctx.encrypt_cfb(len, iv.ptrw(), compressed.ptr(), compressed.ptr());"
-    
     if godot_version_int >= 47:
         MODIFICATION_VALUES_DB["PS-2F"] = 'set_title(TTRC("Export"));'
         MODIFICATION_VALUES_DB["PS-2R"] = 'set_title(TTRC("Export With Godot Secure (AES-256)"));'
@@ -534,7 +505,7 @@ def setup_modifications():
             ]
         },
 
-        # Step 6: Modify AES Decryption + Token Integration
+        # Step 6: Apply token key at the FileAccessEncrypted key boundary
 
         {
             "file": "core/io/file_access_encrypted.cpp",
@@ -548,86 +519,33 @@ def setup_modifications():
                 },
 
                 {
-                    "type": "replace_block",
-                    "description": "Add token obfuscation for decryption",
-
-                    "find": [
-                        MODIFICATION_VALUES_DB["OPEN_BRACE"],
-                        MODIFICATION_VALUES_DB["AES_CONTEXT"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["S3-2F4"],
-                        MODIFICATION_VALUES_DB["DECRYPT_CALL"],
-                        MODIFICATION_VALUES_DB["CLOSE_BRACE"],
-                    ],
-
+                    "type": "insert_after",
+                    "description": "Derive token-bound key on open",
+                    "find": MODIFICATION_VALUES_DB["S3-2F"],
                     "replace": [
-                        MODIFICATION_VALUES_DB["OPEN_BRACE"],
-                        MODIFICATION_VALUES_DB["AES_CONTEXT"],
                         MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["TOKEN_COMMENT"],
-                        MODIFICATION_VALUES_DB["TOKEN_VECTOR"],
-                        MODIFICATION_VALUES_DB["TOKEN_RESIZE"],
-                        MODIFICATION_VALUES_DB["TOKEN_KEY_PTR"],
-                        MODIFICATION_VALUES_DB["TOKEN_LOOP_START"],
+                        "\tVector<uint8_t> token_key;",
+                        "\ttoken_key.resize(32);",
+                        "\tconst uint8_t *key_ptr = p_key.ptr();",
+                        "\tfor (int i = 0; i < 32; i++) {",
                         MODIFICATION_VALUES_DB["KEY_DERIVATION"],
-                        MODIFICATION_VALUES_DB["TOKEN_LOOP_END"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["SET_AES_KEY_DECRYPT"],
-                        MODIFICATION_VALUES_DB["DECRYPT_CALL"],
-                        MODIFICATION_VALUES_DB["CLOSE_BRACE"],
+                        "\t}",
                     ]
-                }
-            ]
-        },
+                },
 
-        # Step 7: Modify AES Encryption + Token Integration
-
-        {
-            "file": "core/io/file_access_encrypted.cpp",
-            "operations": [
                 {
-                    "type": "replace_block",
-                    "description": "Add token obfuscation for encryption",
+                    "type": "replace_line",
+                    "description": "Use derived key in write mode",
+                    "find": MODIFICATION_VALUES_DB["S3-3F"],
+                    "replace": MODIFICATION_VALUES_DB["S3-3R"]
+                },
 
-                    "find": [
-                        MODIFICATION_VALUES_DB["AES_CONTEXT"],
-                        MODIFICATION_VALUES_DB["S4-1F2"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["IF_USE_MAGIC"],
-                        MODIFICATION_VALUES_DB["STORE_MAGIC"],
-                        MODIFICATION_VALUES_DB["CLOSE_BRACE"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["STORE_HASH"],
-                        MODIFICATION_VALUES_DB["STORE_SIZE"],
-                        MODIFICATION_VALUES_DB["STORE_IV"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["ENCRYPT_CALL"],
-                    ],
-
-                    "replace": [
-                        MODIFICATION_VALUES_DB["AES_CONTEXT"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["TOKEN_COMMENT"],
-                        MODIFICATION_VALUES_DB["TOKEN_VECTOR"],
-                        MODIFICATION_VALUES_DB["TOKEN_RESIZE"],
-                        MODIFICATION_VALUES_DB["TOKEN_KEY_PTR"],
-                        MODIFICATION_VALUES_DB["TOKEN_LOOP_START"],
-                        MODIFICATION_VALUES_DB["KEY_DERIVATION"],
-                        MODIFICATION_VALUES_DB["TOKEN_LOOP_END"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["SET_AES_KEY_ENCRYPT"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["IF_USE_MAGIC"],
-                        MODIFICATION_VALUES_DB["STORE_MAGIC"],
-                        MODIFICATION_VALUES_DB["CLOSE_BRACE"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["STORE_HASH"],
-                        MODIFICATION_VALUES_DB["STORE_SIZE"],
-                        MODIFICATION_VALUES_DB["STORE_IV"],
-                        MODIFICATION_VALUES_DB["BLANK_LINE"],
-                        MODIFICATION_VALUES_DB["ENCRYPT_CALL"],
-                    ]
-                }
+                {
+                    "type": "replace_line",
+                    "description": "Use derived key in read mode",
+                    "find": MODIFICATION_VALUES_DB["S3-3F"],
+                    "replace": MODIFICATION_VALUES_DB["S3-3R"]
+                },
             ]
         }
     ]
